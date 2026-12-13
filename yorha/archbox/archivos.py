@@ -15,10 +15,13 @@ from gi.repository import Gio, GLib
 # Lo que se pide de cada archivo al listar una carpeta
 ATRIBUTOS = ("standard::*,time::modified,time::access,time::created,unix::mode,unix::uid,"
              "unix::gid,owner::user,owner::group,access::*,id::filesystem")
-# Programas que nunca se ejecutan con doble clic (como la opción segura de Thunar)
+# Programas que nunca se ejecutan sin preguntar (como la opción segura de Thunar)
 TIPOS_PROGRAMA = ("application/x-executable", "application/x-sharedlib",
                   "application/x-pie-executable", "application/vnd.appimage",
                   "application/x-ms-dos-executable", "application/x-msdownload")
+# De ellos, los que Linux puede ejecutar directamente (los .exe necesitarían Wine)
+TIPOS_EJECUTABLES = ("application/x-executable", "application/x-sharedlib",
+                     "application/x-pie-executable", "application/vnd.appimage")
 UID = os.getuid()
 NOMBRE_MAX = 255  # bytes que caben en un nombre de archivo (ext4, btrfs, FAT con LFN…)
 
@@ -41,6 +44,26 @@ def es_programa(info):
     """True si abrirlo con doble clic lo ejecutaría (binario, AppImage, .exe...)."""
     tipo = info.get_content_type() or ""
     return any(Gio.content_type_is_a(tipo, t) for t in TIPOS_PROGRAMA)
+
+
+def es_de_confianza(ruta):
+    """True si ruta es un archivo ejecutable del usuario que nadie más puede cambiar: ni el
+    archivo (ni su destino, si es un enlace) ni la carpeta que lo contiene."""
+    try:
+        st = os.stat(ruta)
+        carpeta = os.stat(os.path.dirname(os.path.realpath(ruta)))
+    except OSError:
+        return False
+    return (stat.S_ISREG(st.st_mode) and st.st_uid == UID and bool(st.st_mode & 0o100)
+            and not st.st_mode & 0o022 and carpeta.st_uid in (UID, 0) and not carpeta.st_mode & 0o022)
+
+
+def es_programa_de_confianza(archivo, info):
+    """Un programa (binario o AppImage) que ARCHBOX puede ejecutar si el usuario lo confirma."""
+    tipo = info.get_content_type() or ""
+    ruta = archivo.get_path()
+    return (bool(ruta) and any(Gio.content_type_is_a(tipo, t) for t in TIPOS_EJECUTABLES)
+            and es_de_confianza(ruta))
 
 
 def tipo_texto(info):

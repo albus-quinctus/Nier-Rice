@@ -169,9 +169,7 @@ class Acciones:
         for f, info in elementos:
             tipo = info.get_content_type() or "application/octet-stream"
             if app is None and archivos.es_programa(info):
-                dialogos.mensaje(self, f"«{info.get_display_name()}» es un programa",
-                                 "Por seguridad, ARCHBOX no ejecuta programas al abrirlos. "
-                                 "Si confías en él, ejecútalo desde una terminal.")
+                self._preguntar_ejecutar(f, info)
                 continue
             elegida = app
             if elegida is None and (Gio.content_type_is_a(tipo, "application/x-desktop") or (
@@ -187,6 +185,26 @@ class Acciones:
             por_app.setdefault(elegida.get_id() or id(elegida), (elegida, []))[1].append(f)
         for elegida, lista in por_app.values():
             self.lanzar_app(elegida, lista)
+
+    def _preguntar_ejecutar(self, f, info):
+        """Doble clic en un programa: pregunta antes de ejecutarlo, y solo si es de confianza."""
+        nombre = info.get_display_name()
+        if not archivos.es_programa_de_confianza(f, info):
+            dialogos.mensaje(self, f"«{nombre}» es un programa",
+                             "ARCHBOX solo ejecuta programas tuyos (binarios o AppImage) que tengan "
+                             "permiso de ejecución y que nadie más pueda modificar. Si confías en él, "
+                             "marca «Ejecutar» para ti en Propiedades > Permisos.")
+            return
+        dialogos.confirmar(self, f"¿Ejecutar «{nombre}»?",
+                           "Es un programa: se ejecutará con tus permisos. Hazlo solo si confías en él.",
+                           "Ejecutar", lambda si: si and self.ejecutar_programa(f), peligro=False)
+
+    def ejecutar_programa(self, f):
+        ruta = f.get_path()
+        if not archivos.lanzar([ruta], os.path.dirname(ruta)):
+            dialogos.mensaje(self, f"No se pudo ejecutar «{f.get_basename()}»",
+                             "Comprueba que el disco no esté montado con «noexec» y que el programa "
+                             "funcione desde una terminal.")
 
     def lanzar_app(self, app, lista):
         contexto = self.get_display().get_app_launch_context()
@@ -303,7 +321,8 @@ class Acciones:
         if carpetas:
             s.append("Abrir en una pestaña nueva", "win.abrir-pestana")
             s.append("Abrir en una ventana nueva", "win.abrir-ventana")
-        if len(elegidos) == 1 and dialogos.es_escritorio_de_confianza(*elegidos[0]):
+        if len(elegidos) == 1 and (dialogos.es_escritorio_de_confianza(*elegidos[0])
+                                   or archivos.es_programa_de_confianza(*elegidos[0])):
             s.append("Ejecutar", "win.ejecutar")
         s.append_submenu("Abrir con", self._menu_abrir_con(elegidos))
         m.append_section(None, s)
@@ -528,7 +547,9 @@ class Acciones:
 
     def a_ejecutar(self):
         elegidos = self.panel.seleccion()
-        if len(elegidos) == 1 and dialogos.es_escritorio_de_confianza(*elegidos[0]):
+        if len(elegidos) == 1 and archivos.es_programa_de_confianza(*elegidos[0]):
+            self.ejecutar_programa(elegidos[0][0])
+        elif len(elegidos) == 1 and dialogos.es_escritorio_de_confianza(*elegidos[0]):
             try:
                 app = Gio.DesktopAppInfo.new_from_filename(elegidos[0][0].get_path())
             except TypeError:
