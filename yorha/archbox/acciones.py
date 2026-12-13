@@ -164,10 +164,13 @@ class Acciones:
             self.abrir_archivos(otros)
 
     def abrir_archivos(self, elementos, app=None):
-        """Abre con la aplicación predeterminada; nunca ejecuta programas con doble clic."""
+        """Abre con la aplicación predeterminada; nunca ejecuta programas sin preguntar."""
         por_app = {}
         for f, info in elementos:
             tipo = info.get_content_type() or "application/octet-stream"
+            if app is None and archivos.es_guion_de_confianza(f, info):
+                self._preguntar_guion(f, info)
+                continue
             if app is None and archivos.es_programa(info):
                 self._preguntar_ejecutar(f, info)
                 continue
@@ -198,6 +201,28 @@ class Acciones:
         dialogos.confirmar(self, f"¿Ejecutar «{nombre}»?",
                            "Es un programa: se ejecutará con tus permisos. Hazlo solo si confías en él.",
                            "Ejecutar", lambda si: si and self.ejecutar_programa(f), peligro=False)
+
+    def _preguntar_guion(self, f, info):
+        """Doble clic en un guion ejecutable de confianza: ejecutarlo o abrirlo como texto."""
+        d, caja = dialogos.dialogo(self, "Guion ejecutable", [
+            ("Cancelar", Gtk.ResponseType.CANCEL), ("Abrir como texto", Gtk.ResponseType.APPLY),
+            ("Ejecutar", Gtk.ResponseType.OK)], Gtk.ResponseType.OK)
+        caja.pack_start(dialogos.etiqueta(f"¿Ejecutar «{info.get_display_name()}»?", "titulo-dialogo"),
+                        False, False, 0)
+        caja.pack_start(dialogos.etiqueta("Es un guion ejecutable: se ejecutará con tus permisos. "
+                                          "Hazlo solo si confías en él."), False, False, 0)
+
+        def respuesta(dlg, r):
+            dlg.destroy()
+            if r == Gtk.ResponseType.OK:
+                self.ejecutar_programa(f)
+            elif r == Gtk.ResponseType.APPLY:
+                texto = Gio.AppInfo.get_default_for_type("text/plain", False)
+                if texto:
+                    self.lanzar_app(texto, [f])
+
+        d.connect("response", respuesta)
+        d.show_all()
 
     def ejecutar_programa(self, f):
         ruta = f.get_path()
@@ -322,7 +347,8 @@ class Acciones:
             s.append("Abrir en una pestaña nueva", "win.abrir-pestana")
             s.append("Abrir en una ventana nueva", "win.abrir-ventana")
         if len(elegidos) == 1 and (dialogos.es_escritorio_de_confianza(*elegidos[0])
-                                   or archivos.es_programa_de_confianza(*elegidos[0])):
+                                   or archivos.es_programa_de_confianza(*elegidos[0])
+                                   or archivos.es_guion_de_confianza(*elegidos[0])):
             s.append("Ejecutar", "win.ejecutar")
         s.append_submenu("Abrir con", self._menu_abrir_con(elegidos))
         m.append_section(None, s)
@@ -547,7 +573,8 @@ class Acciones:
 
     def a_ejecutar(self):
         elegidos = self.panel.seleccion()
-        if len(elegidos) == 1 and archivos.es_programa_de_confianza(*elegidos[0]):
+        if len(elegidos) == 1 and (archivos.es_programa_de_confianza(*elegidos[0])
+                                   or archivos.es_guion_de_confianza(*elegidos[0])):
             self.ejecutar_programa(elegidos[0][0])
         elif len(elegidos) == 1 and dialogos.es_escritorio_de_confianza(*elegidos[0]):
             try:

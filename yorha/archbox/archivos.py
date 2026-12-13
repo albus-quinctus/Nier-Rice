@@ -63,7 +63,15 @@ def es_programa_de_confianza(archivo, info):
     tipo = info.get_content_type() or ""
     ruta = archivo.get_path()
     return (bool(ruta) and any(Gio.content_type_is_a(tipo, t) for t in TIPOS_EJECUTABLES)
-            and es_de_confianza(ruta))
+            and not Gio.content_type_is_a(tipo, "text/plain") and es_de_confianza(ruta))
+
+
+def es_guion_de_confianza(archivo, info):
+    """Un guion (.sh, Python…) ejecutable de confianza: se puede ejecutar o abrir como texto."""
+    tipo = info.get_content_type() or ""
+    ruta = archivo.get_path()
+    return (bool(ruta) and Gio.content_type_is_a(tipo, "text/plain")
+            and not Gio.content_type_is_a(tipo, "application/x-desktop") and es_de_confianza(ruta))
 
 
 def tipo_texto(info):
